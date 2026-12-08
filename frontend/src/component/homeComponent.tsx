@@ -7,11 +7,10 @@ import { Fragment, useEffect } from 'react';
 
 export default function HomeComponent() {
   const { userChat, setUserChat } = useChat();
-  console.log('HelloWorld');
   const backendURL = process.env.NEXT_PUBLIC_BE_BASE_URL!;
   useEffect(() => {
     const getUserChat = async () => {
-      if (userChat.length === 0) {
+      try {
         const response = await fetch(`${backendURL}/get-chat`, {
           method: 'GET',
           headers: {
@@ -19,14 +18,16 @@ export default function HomeComponent() {
           },
         });
         if (!response.ok) {
-          return <p>There is no chat history!</p>;
+          return;
         }
         const getChatResponse: GetChatHistoryResponse = await response.json();
         setUserChat(getChatResponse.data);
+      } catch {
+        // The chat remains empty when the backend is unavailable.
       }
     };
     getUserChat();
-  }, []);
+  }, [backendURL, setUserChat]);
 
   return (
     <div className="min-h-full w-full bg-slate-950 text-slate-100 p-4 sm:p-6 md:p-8 flex flex-col gap-6 max-w-5xl mx-auto">

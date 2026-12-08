@@ -16,31 +16,20 @@ export default function Footer() {
   };
 
   const updateChat = async () => {
-    const response = await fetch(
-      `${process.env.NEXT_PUBLIC_BE_BASE_URL!}/chat`,
-      {
+    if (!userRequest.trim()) return;
+    try {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BE_BASE_URL}/chat`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          prompt: userRequest.trim(),
-        }),
-      }
-    );
-
-    if (response.ok) {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: userRequest.trim() }),
+      });
+      if (!response.ok) throw new Error('Request failed');
       const data = (await response.json()) as ApiResponse<ChatHistoryRecord>;
-      console.log('Data: ', data);
-      // Safe fallback if userChat happens to be undefined/null initially
-      const currentChats = userChat ?? [];
-
-      // Pass the updated array directly
-      setUserChat([...currentChats, data.data]);
-      toast.success('Message sent successfully!');
+      setUserChat([...userChat, data.data]);
+      setUserRequest('');
+    } catch {
+      toast.error('Could not send your message. Check that the backend is running.');
     }
-
-    setUserRequest('');
   };
 
   return (

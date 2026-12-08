@@ -1,0 +1,114 @@
+import axios from 'axios';
+import jwt from 'jsonwebtoken';
+import type { Request, Response } from 'express';
+import User from '../model/user.js';
+
+export const redirectToGoogle = (req: Request, res: Response): void => {
+  const rootUrl = 'https://accounts.google.com/o/oauth2/v2/auth';
+
+  const frontendUrl =
+    (req.query.redirect_to as string) || process.env.FRONTEND_URL!;
+
+  const options = {
+    redirect_uri: process.env.GOOGLE_OAUTH_REDIRECT_URL!,
+    client_id: process.env.GOOGLE_CLIENT_ID!,
+    access_type: 'offline',
+    response_type: 'code',
+    prompt: 'consent',
+    scope: [
+      'https://www.googleapis.com/auth/userinfo.profile',
+      'https://www.googleapis.com/auth/userinfo.email',
+    ].join(' '),
+    state: frontendUrl,
+  };
+
+  const queryString = new URLSearchParams(options).toString();
+
+  return res.redirect(`${rootUrl}?${queryString}`);
+};
+
+export const googleCallback = async (
+  req: Request,
+  res: Response
+): Promise<Response | void> => {
+  const { code, state } = req.query;
+
+  const targetFrontendUrl =
+    typeof state === 'string' && state ? state : process.env.FRONTEND_URL!;
+
+  if (!code || typeof code !== 'string') {
+    return res.status(400).send('Authorization code not provided.');
+  }
+
+  try {
+    const tokenResponse = await axios.post(
+      'https://oauth2.googleapis.com/token',
+      new URLSearchParams({
+        code,
+        client_id: process.env.GOOGLE_CLIENT_ID!,
+        client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+        redirect_uri: process.env.GOOGLE_OAUTH_REDIRECT_URL!,
+        grant_type: 'authorization_code',
+      })
+    );
+
+    const { id_token, access_token } = tokenResponse.data;
+
+    const googleUserResponse = await axios.get(
+      `https://www.googleapis.com/oauth2/v1/userinfo?alt=json&access_token=${access_token}`,
+      {
+        headers: {
+          Authorization: `Bearer ${id_token}`,
+        },
+      }
+    );
+
+    const {
+      id,
+      email,
+      name,
+      picture,
+    }: {
+      id: string;
+      email: string;
+      name: string;
+      picture: string;
+    } = googleUserResponse.data;
+
+    let user = await User.findOne({
+      providerId: id,
+      provider: 'google',
+    });
+
+    if (!user) {
+      user = await User.create({
+        email,
+        name,
+        avatar: picture,
+        provider: 'google',
+        providerId: id,
+      });
+    }
+
+    const appToken = jwt.sign({ userId: user._id }, process.env.JWT_SECRET!, {
+      expiresIn: '7d',
+    });
+
+    res.cookie('token', appToken, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      maxAge: 1 * 24 * 60 * 60 * 1000,
+    });
+
+    return res.redirect(`${targetFrontendUrl}/`);
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      console.error('OAuth Error:', error.response?.data ?? error.message);
+    } else {
+      console.error(error);
+    }
+
+    return res.redirect(`${targetFrontendUrl}/login?error=auth_failed`);
+  }
+};
