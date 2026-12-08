@@ -2,9 +2,12 @@ import express from 'express';
 import dotenv from 'dotenv';
 import router from './router/router.js';
 import dataBaseConnection from './config/db.js';
+import cors from 'cors';
 
 dotenv.config();
-dataBaseConnection();
+if (process.env.MOCK_MODE !== 'true') {
+  void dataBaseConnection();
+}
 const app = express();
 const PORT_NUMBER = process.env.PORT || 5001;
 
